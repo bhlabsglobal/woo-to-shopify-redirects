@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://old-store.example/</loc></url>
+  <url><loc>https://old-store.example/shop/</loc></url>
+  <url><loc>https://old-store.example/product-category/snowboards/</loc></url>
+  <url><loc>https://old-store.example/product-category/snowboards/park/</loc></url>
+  <url><loc>https://old-store.example/product-category/sale/</loc></url>
+  <url><loc>https://old-store.example/product-tag/beginner/</loc></url>
+  <url><loc>https://old-store.example/about-us/</loc></url>
+  <url><loc>https://old-store.example/shipping-returns/</loc></url>
+  <url><loc>https://old-store.example/2025/11/how-to-wax-a-board/</loc></url>
+  <url><loc>https://old-store.example/my-account/</loc></url>
+  <url><loc>https://old-store.example/?p=123</loc></url>
+  <url><loc>https://old-store.example/product-category/snowboards/page/2/</loc></url>
+</urlset>

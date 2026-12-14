@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://old-store.example/product/ridge-all-mountain-board/</loc></url>
+  <url><loc>https://old-store.example/product/summit-freeride/</loc></url>
+  <url><loc>https://old-store.example/product/loop-park-board-2/</loc></url>
+  <url><loc>https://old-store.example/product/winter-gloves-classic/</loc></url>
+  <url><loc>https://old-store.example/product/%C5%A1kafer-wax/</loc></url>
+  <url><loc>https://old-store.example/product/old-discontinued-thing/</loc></url>
+  <url><loc>https://old-store.example/product/trail-helmet/</loc></url>
+  <url><loc>https://old-store.example/?product=summit-freeride</loc></url>
+  <url><loc>https://old-store.example/product/summit-freeride/</loc></url>
+</urlset>

@@ -1,0 +1,24 @@
+{
+  "name": "woo-to-shopify-redirects",
+  "version": "1.0.0",
+  "description": "Turn a WooCommerce store's old URLs into a Shopify URL redirect import file, plus a list to review by hand.",
+  "type": "module",
+  "bin": {
+    "woo-to-shopify-redirects": "redirects.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhlabsglobal/woo-to-shopify-redirects.git"
+  },
+  "homepage": "https://github.com/bhlabsglobal/woo-to-shopify-redirects#readme",
+  "bugs": {
+    "url": "https://github.com/bhlabsglobal/woo-to-shopify-redirects/issues"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
