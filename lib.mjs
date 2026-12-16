@@ -103,7 +103,7 @@ const shorten = (text) => {
 // titles are compared by it. Other non-Latin letters and signs (Мыло, m²) stay in the slug, as in WordPress.
 // `locale` is one of LOCALES when the WordPress site ran in that language; none means the default spelling.
 export function wpSlug(text, locale) {
-  return shorten(latin(String(text).replace(/<[^>]*>/g, ''), locale))
+  return shorten(latin(String(text).replace(/<[^>]*>|%/g, ''), locale))
     .replace(TO_DASH, '-')
     .replace(/&.+?;/g, '')
     .replace(REMOVED, '')
@@ -202,9 +202,12 @@ export function readWooProducts(text) {
   for (const row of rows.filter((r) => !variation(r))) {
     const w = { name: column(row, 'Name'), slug: column(row, 'Slug') || '', sku: column(row, 'SKU'), type: (column(row, 'Type') || '').toLowerCase(), draft: /^(-1|2)$/.test(column(row, 'Published') || ''), variationSkus: [] };
     if (!w.name) continue;
+    // The same product twice, from lists joined by hand: not two products with one name or slug.
+    const id = column(row, 'ID');
+    if (id && byRef.has(`id:${id}`)) continue;
     products.push(w);
     if (w.sku) byRef.set(w.sku.toLowerCase(), w);
-    if (column(row, 'ID')) byRef.set(`id:${column(row, 'ID')}`, w);
+    if (id) byRef.set(`id:${id}`, w);
   }
   for (const row of rows.filter(variation)) {
     const sku = column(row, 'SKU');
@@ -409,7 +412,7 @@ function makeIndex(products, wooProducts, locale) {
     // Which WooCommerce product a SKU belongs to, and whether the migration kept the SKUs at all.
     wooBySku: new Map(wooProducts.flatMap((w) => skusOf(w).map((x) => [x, w]))),
     skusKept: false,
-    wooBySlug: new Map(wooProducts.filter((w) => w.slug).map((w) => [asIs(w.slug), w])),
+    wooBySlug: group(wooProducts.filter((w) => w.slug).map((w) => [asIs(w.slug), w])),
     handleWords,
     titleWords,
     byHandleWord: wordIndex(handleWords),
@@ -455,6 +458,8 @@ export const REASONS = {
   newProduct: 'None of its SKUs is in the WooCommerce file, so it may be a new product with the same name',
   draft: 'The WooCommerce product with this name is a draft; the old URL may be another product',
   noSlug: 'No product in the WooCommerce file has this slug (deleted, or not published)',
+  sameSlug: 'Several products in the WooCommerce file have this slug',
+  noVariations: 'A variable product, and the WooCommerce file has no SKUs of its variations: only the name matches, so check it',
   noSku: 'The old product has no SKU that is on one Shopify product',
   onlyNumber: 'Differs only by a number: WordPress adds -2 to a second product with the same name',
 };
@@ -545,9 +550,12 @@ const BY_SLUG = 'same slug and SKU';
 // With the real slugs from WooCommerce, the old product is known, and only its SKUs (or a name nobody else has)
 // make a sure match. Anything else found by name or handle (`guess`) stays a suggestion.
 function matchBySlug(slug, index, guess) {
-  const review = (why) => (guess?.product ? { ...guess, sure: false, why: guess.sure ? why : guess.why } : guess);
-  const w = index.wooBySlug.get(asIs(slug));
-  if (!w) return review(REASONS.noSlug);
+  const review = (why, always = false) => (guess?.product ? { ...guess, sure: false, why: guess.sure || always ? why : guess.why } : guess);
+  const listed = index.wooBySlug.get(asIs(slug)) || [];
+  if (!listed.length) return review(REASONS.noSlug);
+  // A draft can share the slug of a published product: WordPress only makes slugs unique on publishing.
+  if (listed.length > 1) return { product: null, how: `${REASONS.sameSlug} (${skuTargets(listed, index)})`, sure: false };
+  const [w] = listed;
   const skus = skusOf(w);
   const found = onShopify(w, index);
   if (found.length === 1) return { product: found[0], how: `${BY_SLUG} (${w.sku || w.variationSkus[0]})`, sure: true };
@@ -562,7 +570,8 @@ function matchBySlug(slug, index, guess) {
   if (titled.length !== 1 || taken(titled[0]) || index.wooByName.get(name)?.length !== 1) return review(REASONS.noSku);
   const sameHandle = index.byHandle.get(asIs(slug));
   if (sameHandle === titled[0] && variable) return { product: titled[0], how: 'same slug, name and handle', sure: true };
-  if (variable || (sameHandle && sameHandle !== titled[0])) return review(REASONS.noSku);
+  if (variable) return review(REASONS.noVariations, true);
+  if (sameHandle && sameHandle !== titled[0]) return review(REASONS.noSku);
   if (titled[0].skus.length && index.skusKept) return review(REASONS.newProduct);
   return { product: titled[0], how: 'same slug and name', sure: true };
 }

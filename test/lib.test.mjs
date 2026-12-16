@@ -489,6 +489,7 @@ test('variable products are found by the SKUs of their variations', () => {
   assert.deepEqual(pairs(same), [['/product/tee', '/products/tee']]);
   const other = plan([at('/product/tee/')], { products: shop('classic-tee,Classic tee,active,T-M\ntee-2026,Tee,active,N1\n'), wooProducts: wpCli('1,Tee,tee,,variable\n') });
   assert.deepEqual(pairs(other), [], 'the same name at another address is not enough');
+  assert.match(reasonOf(other, '/product/tee'), /^A variable product, and the WooCommerce file has no SKUs of its variations/);
 });
 
 test('a name is not enough when the SKU says it is another product', () => {
@@ -509,6 +510,18 @@ test('real slugs: two old products that are variants of one Shopify product both
   assert.deepEqual(r.redirects.map((x) => x.to), ['/products/board', '/products/board']);
 });
 
+test('real slugs: a slug that is in the file twice goes to review', () => {
+  const r = plan([at('/product/board/')], {
+    products: shop('board,Board,active,B1\nboard-deluxe,Board Deluxe,active,B2\n'),
+    wooProducts: readWooProducts('id,name,slug,sku,type\n1,Board,board,B1,simple\n2,Board Deluxe,board,B2,simple\n'),
+  });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/product/board'), /have this slug \(B1 → board, B2 → board-deluxe\)/);
+  // The same product twice, from overlapping pages of the list, is still one product.
+  const twice = readWooProducts('id,name,slug,sku,type\n1,Board,board,B1,simple\n1,Board,board,B1,simple\n');
+  assert.equal(twice.length, 1);
+});
+
 test('a number that belongs to the name is not a WordPress duplicate', () => {
   const r = plan([at('/product/vitamin-d/'), at('/product/vitamin-d-1000/')], {
     products: shop('vit-d,Vitamin D,active,V1\nvit-d-strong,Vitamin D 1000,active,V2\n'),
@@ -526,6 +539,7 @@ test('long names are cut where WordPress cuts them (200 characters, percent-enco
   assert.equal(slug, 'комплект-постельного-белья-из-сатина');
   assert.ok(encodeURIComponent(slug).length <= 200);
   assert.equal(wpSlug('a'.repeat(250)).length, 200);
+  assert.equal(wpSlug(`${'50% Off '.repeat(26)}Bundle`), `${'50-off-'.repeat(26)}bundle`, '% is removed before the cut');
   assert.deepEqual(pairs(plan([at(`/product/${encodeURIComponent(slug)}/`)], { products: shop(`linen,${name},active,L\n`) })).map((x) => x[1]), ['/products/linen']);
 });
 

@@ -82,7 +82,7 @@ It lists 100 products at a time, so repeat with `--page=2` and so on, and join t
 - it has no SKU, and exactly one product on each side has its name, or
 - it is a variable product (WP-CLI doesn't list its variations' SKUs), and the Shopify product has the same name and the same handle.
 
-Everything else, and an old URL that isn't in the file, goes to review.
+Everything else goes to review: also an old URL that isn't in the file, and a slug that several products in the file share.
 
 `node simulate.mjs` checks this on 20,000 made-up small stores full of similar names, renamed products, drafts, variable products and products added later. With real slugs, 33 of 57,657 sure redirects went to another product than the old one, and in all 33 the old product was deleted and a new one has the same name and handle. Without them, up to about 4% did, depending on how the store was migrated. Real stores are much easier than these, but without real slugs, look through `redirects.csv` before you import it.
 
