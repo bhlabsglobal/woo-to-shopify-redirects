@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { classify, isGzip, matchKey, matchProduct, parseCsv, plan, productIndex, readHandles, readShopifyProducts, readUrls, readWooProducts, siteOf, sites, slugify, toCsv } from '../lib.mjs';
+import { basesOverlap, classify, isGzip, wpSlug, matchProduct, parseCsv, plan, productIndex, readHandles, readShopifyProducts, readUrls, readWooProducts, siteOf, sites, toCsv } from '../lib.mjs';
 
 const fixture = (name) => readFileSync(new URL(`fixtures/${name}`, import.meta.url), 'utf8');
 
@@ -12,9 +12,9 @@ test('CSV: quotes, doubled quotes, line breaks in a field, BOM, CRLF', () => {
   assert.equal(toCsv(['A'], [['1,2'], ['q"']]), 'A\r\n"1,2"\r\n"q"""\r\n');
 });
 
-test('slugify works like WordPress and Shopify handles', () => {
-  assert.equal(slugify('Škafer Wax & Co.'), 'skafer-wax-co');
-  assert.equal(slugify("Kid's  board"), 'kids-board');
+test('wpSlug: lower case, accents off, words joined by "-"', () => {
+  assert.equal(wpSlug('Škafer Wax & Co.'), 'skafer-wax-co');
+  assert.equal(wpSlug("Kid's  board"), 'kids-board');
 });
 
 test('Shopify products: current and old export formats, variants merged', () => {
@@ -105,11 +105,9 @@ const at = (path) => `https://a.example${path}`;
 const reasonOf = (result, from) => result.review.find((r) => r.from === from)?.reason || '';
 
 test('non-Latin names keep their letters as the key, and an empty key never matches', () => {
-  assert.equal(slugify('Мыло'), '');
-  assert.equal(matchKey('Мыло'), 'мыло');
-  assert.equal(matchKey('Крем A'), 'крем-a', 'not "a", which would match an unrelated product');
-  assert.equal(matchKey('Чай Ёлка ά'), 'чай-ёлка-ά', 'accents stay on non-Latin letters');
-  assert.equal(matchKey('Škafer Wax & Co.'), slugify('Škafer Wax & Co.'), 'Latin text: same as slugify');
+  assert.equal(wpSlug('Мыло'), 'мыло');
+  assert.equal(wpSlug('Крем A'), 'крем-a', 'not "a", which would match an unrelated product');
+  assert.equal(wpSlug('Чай Ёлка ά'), 'чай-ёлка-ά', 'accents stay on non-Latin letters');
   const products = shop('mylo,Мыло,active,SO-1\ncream,Cream,active,CR-1\na,A,active,A-1\n');
   const r = plan([at('/product/%D1%88%D0%B0%D0%BC%D0%BF%D1%83%D0%BD%D1%8C/'), at('/product/%D0%BC%D1%8B%D0%BB%D0%BE/'), at('/product/%D0%BA%D1%80%D0%B5%D0%BC-a/')], {
     products,
@@ -125,7 +123,7 @@ test('two WooCommerce products with the same name: the SKU match is not sure', (
     wooProducts: woo('1,simple,G-A,Wool gloves\n2,simple,G-B,Wool gloves\n'),
   });
   assert.equal(r.redirects.length, 0);
-  assert.match(reasonOf(r, '/product/wool-gloves'), /Several products share this name\/SKU.*G-A, G-B/);
+  assert.match(reasonOf(r, '/product/wool-gloves'), /Several products share this name\/SKU.*G-A → not on Shopify, G-B → wool-gloves-blue/);
   // A namesake without a SKU still makes the name ambiguous.
   const noSku = plan([at('/product/wool-gloves/')], { products: shop('wool-gloves-blue,Blue,active,G-B\n'), wooProducts: woo('1,simple,,Wool gloves\n2,simple,G-B,Wool gloves\n') });
   assert.equal(noSku.redirects.length, 0);
@@ -217,9 +215,9 @@ test('paths below a product page go to review; nested categories keep the last p
   assert.equal(classify(at('/product-category/snow/park/')).slug, 'park');
 });
 
-test('slugify spells letters without accents the way WordPress does', () => {
-  assert.equal(slugify('Straße Đurđevak Æble Øl Łódź Œuvre Þór Ðá'), 'strase-durdevak-aeble-ol-lodz-oeuvre-thor-da');
-  assert.equal(slugify('Käse'), 'kase', 'not the de_DE "kaese"');
+test('wpSlug spells letters without accents the way WordPress does', () => {
+  assert.equal(wpSlug('Straße Đurđevak Æble Øl Łódź Œuvre Þór Ðá'), 'strase-durdevak-aeble-ol-lodz-oeuvre-thor-da');
+  assert.equal(wpSlug('Käse'), 'kase', 'not the de_DE "kaese"');
 });
 
 test('www and the bare domain are the same site; old URLs are counted by site', () => {
@@ -244,10 +242,11 @@ test('handles from full URLs and paths', () => {
 test('numbered duplicates: Shopify -1/-2 and WordPress -2/-3 are never matched by handle alone', () => {
   const urls = [at('/product/board/'), at('/product/board-2/'), at('/product/board-3/')];
   const r = plan(urls, { products: shop('board,Board,active,B1\nboard-1,Board,active,B2\nboard-2,Board,active,B3\n') });
-  assert.deepEqual(r.redirects.map((x) => [x.from, x.to]), [['/product/board', '/products/board']]);
+  assert.equal(r.redirects.length, 0);
+  assert.match(reasonOf(r, '/product/board'), /^Numbered duplicate/, 'WordPress may have published another one first');
   assert.match(reasonOf(r, '/product/board-2'), /^Numbered duplicate: WordPress and Shopify number duplicates differently/);
   assert.equal(r.review.find((x) => x.from === '/product/board-2').to, '/products/board-2', 'the handle is the suggestion');
-  assert.match(reasonOf(r, '/product/board-3'), /^Differs only by a number/);
+  assert.match(reasonOf(r, '/product/board-3'), /^Numbered duplicate/);
   // A product that is really called "Board 1" is not a numbered duplicate.
   const own = plan([at('/product/board-1/')], { products: shop('board,Board,active,B1\nboard-1,Board 1,active,B2\n') });
   assert.deepEqual(own.redirects.map((x) => x.to), ['/products/board-1']);
@@ -318,14 +317,14 @@ test('product base with %product_cat%: any number of category segments, the slug
 });
 
 // WordPress remove_accents (wp-includes/formatting.php): the default spelling, and the locales that differ.
-test('slugify follows remove_accents, with --wp-locale for de, da, sr and bs', () => {
-  assert.equal(slugify('Straße Kışlık Ħal Ŋ ſ ŧ'), 'strase-kislik-hal-n-s-t');
-  assert.equal(matchKey('Kışlık mont'), 'kislik-mont', 'ı is Latin: not kept as a letter of its own');
-  assert.equal(slugify('Käse Straße Grüße Ölfaß', 'de'), 'kaese-strasse-gruesse-oelfass');
-  assert.equal(slugify('Ærø Åben Øl', 'da'), 'aeroe-aaben-oel');
-  assert.equal(slugify('Đak', 'sr'), 'djak');
-  assert.equal(slugify('Đak', 'bs'), 'djak');
-  assert.equal(slugify('Đak'), 'dak');
+test('wpSlug follows remove_accents, with --wp-locale for de, da, ca, sr and bs', () => {
+  assert.equal(wpSlug('Straße Kışlık Ħal Ŋ ſ ŧ'), 'strase-kislik-hal-n-s-t');
+  assert.equal(wpSlug('Kışlık mont'), 'kislik-mont', 'ı is Latin: not kept as a letter of its own');
+  assert.equal(wpSlug('Käse Straße Grüße Ölfaß', 'de'), 'kaese-strasse-gruesse-oelfass');
+  assert.equal(wpSlug('Ærø Åben Øl', 'da'), 'aeroe-aaben-oel');
+  assert.equal(wpSlug('Đak', 'sr'), 'djak');
+  assert.equal(wpSlug('Đak', 'bs'), 'djak');
+  assert.equal(wpSlug('Đak'), 'dak');
   const products = shop('pupil,Đak,active,D\n');
   assert.equal(plan([at('/product/djak/')], { products }).redirects.length, 0);
   assert.deepEqual(plan([at('/product/djak/')], { products, locale: 'sr' }).redirects.map((x) => x.to), ['/products/pupil']);
@@ -359,9 +358,10 @@ test('bare paths: printed as given in review.csv, and not counted as a site', ()
 test('Shopify paths: reserved and untested (/a, /community, /tools), and more pages Shopify serves', () => {
   const r = plan(['/a/', '/community/x', '/tools/', '/carts/', '/application/'].map(at), { products: [], pages: ['a', 'community', 'tools', 'carts', 'application'] });
   for (const from of ['/a', '/community/x', '/tools']) assert.equal(reasonOf(r, from), 'Shopify reserves this path; not tested whether a redirect fires');
-  assert.deepEqual(r.redirects.map((x) => x.from), ['/carts', '/application'], 'tested: these redirect when the path 404s');
+  for (const from of ['/carts', '/application']) assert.match(reasonOf(r, from), /not tested/, 'only paths below them were tested');
+  assert.equal(classify(at('/carts/x')).type, 'other');
   for (const p of ['/collections/vendors', '/collections/types', '/account']) assert.equal(classify(at(`${p}/`)).type, 'taken');
-  assert.equal(classify(at('/collections/vendors/x')).type, 'other', 'exact paths only');
+  assert.equal(classify(at('/collections/vendors/x')).type, 'tag-filter');
   assert.equal(classify(at('/apps/x')).type, 'other');
 });
 
@@ -384,6 +384,160 @@ test('sitemaps: numeric entities in <loc>; sitemap and text files are skipped', 
   assert.equal(r.counts.skipped, 4);
 });
 
+// --- Regression tests from the third review (2026-12-16) ---
+
+// WordPress sanitize_title_with_dashes ("save" branch): most signs are removed, only some become "-".
+test('wpSlug treats punctuation the way WordPress does', () => {
+  const slugs = {
+    '2,5 kg Dumbbell': '25-kg-dumbbell', '1.5 L Bottle': '1-5-l-bottle', 'A+B Board': 'ab-board', 'AT&T Case': 'att-case', 'AT&amp;T Case': 'att-case',
+    'Salt & Pepper': 'salt-pepper', 'Snowboard™ Pro': 'snowboard-pro', '2×4 Plank': '2x4-plank', Ski_Wax: 'ski_wax', "Men's / Women’s": 'mens-womens',
+    '50% Off Pack': '50-off-pack', 'Crème brûlée – 250 g': 'creme-brulee-250-g', 'Tee (Black)': 'tee-black', 'Wall-mount, 12" board': 'wall-mount-12-board',
+    'A&nbsp;B': 'a-b', 'Rock<b>et</b>': 'rocket', '10 m² Net': '10-m²-net', '«Nuit» €5 £5': 'nuit-e5-5', 'Cà phê sữa': 'ca-phe-sua', 'Σαπούνι': 'σαπούνι', '-- Sale! --': 'sale',
+  };
+  for (const [name, slug] of Object.entries(slugs)) assert.equal(wpSlug(name), slug, name);
+  for (const slug of Object.values(slugs)) assert.equal(wpSlug(slug), slug, 'a slug stays as it is');
+  assert.equal(wpSlug('Col·lecció'), 'col·leccio');
+  assert.equal(wpSlug('Col·lecció', 'ca'), 'colleccio');
+});
+
+const pairs = (r) => r.redirects.map((x) => [x.from, x.to]);
+
+test('two names with the same WordPress slug: a handle match is not sure', () => {
+  const products = shop('2-5-kg-dumbbell,"2,5 kg Dumbbell",active,D25\n25-kg-dumbbell,25 kg Dumbbell,active,D250\n');
+  const urls = [at('/product/25-kg-dumbbell/'), at('/product/25-kg-dumbbell-2/')];
+  const r = plan(urls, { products });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/product/25-kg-dumbbell'), /^The title of another Shopify product gives the same WordPress slug \(2-5-kg-dumbbell\)/);
+  const withWoo = plan(urls, { products, wooProducts: woo('1,simple,D25,"2,5 kg Dumbbell"\n2,simple,D250,25 kg Dumbbell\n') });
+  assert.deepEqual(pairs(withWoo), []);
+  assert.match(reasonOf(withWoo, '/product/25-kg-dumbbell-2'), /D25 → 2-5-kg-dumbbell, D250 → 25-kg-dumbbell/);
+  // Nothing else has the slug: still sure, by title, though the handle is spelled differently.
+  assert.deepEqual(pairs(plan([urls[0]], { products: shop('2-5-kg-dumbbell,"2,5 kg Dumbbell",active,D25\n') })), [['/product/25-kg-dumbbell', '/products/2-5-kg-dumbbell']]);
+});
+
+test('a handle Shopify made from a title that WordPress spells differently is not sure', () => {
+  const r = plan([at('/product/a-b-board/')], { products: shop('a-b-board,A+B Board,active,AB\n') });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/product/a-b-board'), /^Shopify made this handle from the title/);
+  // A handle that doesn't come from the title was kept from WooCommerce: sure.
+  assert.equal(plan([at('/product/ab-board/')], { products: shop('ab-board,A+B Board,active,AB\n') }).redirects.length, 1);
+  assert.equal(plan([at('/product/board/')], { products: shop('board,Board Classic,active,B\n') }).redirects.length, 1);
+});
+
+test('slugs numbered by WordPress never go to a product that is really called "Board 2"', () => {
+  const two = woo('1,simple,B1,Board\n2,simple,B2,Board\n');
+  for (const handle of ['board-2', 'board-v2']) {
+    const r = plan([at('/product/board-2/')], { products: shop(`board,Board,active,B1\nboard-blue,Board blue,active,B2\n${handle},Board 2,active,B3\n`), wooProducts: two });
+    assert.deepEqual(pairs(r), [], handle);
+    assert.match(reasonOf(r, '/product/board-2'), /^Numbered duplicate.*B1 → board, B2 → board-blue/);
+  }
+  // The first one was renamed in WooCommerce: no name gives "board-2", so WordPress added the number.
+  const renamed = plan([at('/product/board-2/')], { products: shop('board,Board,active,B2\nboard-2,Board 2,active,B3\n'), wooProducts: woo('1,simple,B1,Classic\n2,simple,B2,Board\n') });
+  assert.deepEqual(pairs(renamed), []);
+  // Titles edited after the import: "board-1" shows that Shopify numbered these handles.
+  const edited = plan([at('/product/board-2/')], { products: shop('board,Board Red,active,B1\nboard-1,Board Blue,active,B2\nboard-2,Board Green,active,B3\n') });
+  assert.deepEqual(pairs(edited), []);
+  // "Board 2" in WooCommerce too, and one "Board": a product of its own.
+  const own = plan([at('/product/board/'), at('/product/board-2/')], { products: shop('board,Board,active,B1\nboard-2,Board 2,active,B2\n'), wooProducts: woo('1,simple,B1,Board\n2,simple,B2,Board 2\n') });
+  assert.deepEqual(pairs(own), [['/product/board', '/products/board'], ['/product/board-2', '/products/board-2']]);
+});
+
+test('a handle that may have moved to a newer product is not sure', () => {
+  // "Board" was renamed "Board Classic" and kept the slug "board"; the new "Board" got "board-2" in WordPress.
+  const products = shop('board-classic,Board Classic,active,B1\nboard,Board,active,B2\n');
+  const r = plan([at('/product/board/'), at('/product/board-2/')], { products });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/product/board'), /^Another old product URL differs only by a number/);
+  // The WooCommerce product with this name is another Shopify product by SKU.
+  const sku = plan([at('/product/mug/')], { products: shop('mug,New mug,active,M2\nold-mug,Old mug,active,M1\n'), wooProducts: woo('1,simple,M1,Mug\n') });
+  assert.deepEqual(pairs(sku), []);
+  assert.equal(sku.review[0].to, '/products/old-mug');
+  assert.match(sku.review[0].reason, /has its SKU on another Shopify product \(M1 → old-mug\)/);
+});
+
+test('WooCommerce drafts are never a sure match', () => {
+  const wooProducts = readWooProducts('ID,Type,SKU,Name,Published\n10,simple,JK-OLD,Snow Jacket Pro,1\n30,simple,JK-DRAFT,Snow Jacket,-1\n');
+  for (const handle of ['jacket-new', 'snow-jacket']) {
+    const r = plan([at('/product/snow-jacket/')], { products: shop(`snow-jacket-pro,Snow Jacket Pro,active,JK-OLD\n${handle},Snow Jacket,active,JK-DRAFT\n`), wooProducts });
+    assert.deepEqual(pairs(r), [], handle);
+    assert.match(reasonOf(r, '/product/snow-jacket'), /is a draft/);
+  }
+});
+
+test('a Slug column in the WooCommerce file: the old product is known, whatever it is called now', () => {
+  // "Mug" was renamed "Cup" (slug still "mug"); a newer product is now called "Mug" and has the slug "mug-new".
+  const products = shop('cup,Cup,active,M1\nmug,Mug,active,M2\nhat,Hat,active,\n');
+  const wooProducts = readWooProducts('id,type,name,slug,sku\n1,simple,Cup,mug,M1\n2,simple,Mug,mug-new,M2\n3,simple,Hat,old-hat,\n4,simple,Cap,cap,GONE\n');
+  const r = plan(['/product/mug/', '/product/mug-new/', '/product/old-hat/', '/product/cap/', '/product/hat/'].map(at), { products, wooProducts });
+  assert.deepEqual(pairs(r), [['/product/mug', '/products/cup'], ['/product/mug-new', '/products/mug'], ['/product/old-hat', '/products/hat']]);
+  assert.match(reasonOf(r, '/product/hat'), /^No product in the WooCommerce file has this slug/);
+});
+
+const exported = (rows) => readWooProducts(`ID,Type,SKU,Name,Parent\n${rows}`);
+
+test('variable products are found by the SKUs of their variations', () => {
+  // The old "Board" is "Board classic" on Shopify now; the new "Board" is another product.
+  const r = plan([at('/product/board/')], {
+    products: shop('board-classic,Board classic,active,B-158\nboard-classic,,,B-162\nboard,Board,active,N1\n'),
+    wooProducts: exported('1,variable,,Board,\n2,variation,B-158,Board - 158,id:1\n3,variation,B-162,Board - 162,id:1\n'),
+  });
+  assert.deepEqual(pairs(r), []);
+  assert.equal(r.review[0].to, '/products/board-classic');
+  // WP-CLI lists no variations: the parent's SKU isn't on Shopify, so name and handle decide.
+  const wpCli = (rows) => readWooProducts(`id,name,slug,sku,type\n${rows}`);
+  const same = plan([at('/product/tee/')], { products: shop('tee,Tee,active,T-M\ntee,,,T-L\n'), wooProducts: wpCli('1,Tee,tee,TEE,variable\n') });
+  assert.deepEqual(pairs(same), [['/product/tee', '/products/tee']]);
+  const other = plan([at('/product/tee/')], { products: shop('classic-tee,Classic tee,active,T-M\ntee-2026,Tee,active,N1\n'), wooProducts: wpCli('1,Tee,tee,,variable\n') });
+  assert.deepEqual(pairs(other), [], 'the same name at another address is not enough');
+});
+
+test('a name is not enough when the SKU says it is another product', () => {
+  const wooProducts = woo('1,simple,,Mug\n2,simple,C1,Cup\n3,simple,H1,Hat\n');
+  const r = plan([at('/product/mug/')], { products: shop('mug,Mug,active,C1\nhat,Hat,active,H1\n'), wooProducts });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/product/mug'), /belongs to a WooCommerce product with another name \("Cup"\)/);
+  // The migration kept the SKUs, and this one is in no WooCommerce product: a new product with the old name.
+  const added = plan([at('/product/mug/')], { products: shop('mug,Mug,active,NEW\nhat,Hat,active,H1\ncup,Cup,active,C1\n'), wooProducts });
+  assert.match(reasonOf(added, '/product/mug'), /may be a new product/);
+});
+
+test('real slugs: two old products that are variants of one Shopify product both redirect', () => {
+  const r = plan([at('/product/board-red/'), at('/product/board-blue/')], {
+    products: shop('board,Board,active,R1\nboard,,,B1\n'),
+    wooProducts: readWooProducts('id,name,slug,sku,type\n1,Board red,board-red,R1,simple\n2,Board blue,board-blue,B1,simple\n'),
+  });
+  assert.deepEqual(r.redirects.map((x) => x.to), ['/products/board', '/products/board']);
+});
+
+test('a number that belongs to the name is not a WordPress duplicate', () => {
+  const r = plan([at('/product/vitamin-d/'), at('/product/vitamin-d-1000/')], {
+    products: shop('vit-d,Vitamin D,active,V1\nvit-d-strong,Vitamin D 1000,active,V2\n'),
+    wooProducts: woo('1,simple,V1,Vitamin D\n2,simple,V2,Vitamin D 1000\n'),
+  });
+  assert.deepEqual(pairs(r), [['/product/vitamin-d', '/products/vit-d'], ['/product/vitamin-d-1000', '/products/vit-d-strong']]);
+  // Titles edited after the import: "board-1" shows that Shopify numbered "board" too.
+  const edited = plan([at('/product/board/')], { products: shop('board,Board red,active,B1\nboard-1,Board blue,active,B2\n') });
+  assert.deepEqual(pairs(edited), []);
+});
+
+test('long names are cut where WordPress cuts them (200 characters, percent-encoded)', () => {
+  const name = 'Комплект постельного белья из сатина двуспальный';
+  const slug = wpSlug(name);
+  assert.equal(slug, 'комплект-постельного-белья-из-сатина');
+  assert.ok(encodeURIComponent(slug).length <= 200);
+  assert.equal(wpSlug('a'.repeat(250)).length, 200);
+  assert.deepEqual(pairs(plan([at(`/product/${encodeURIComponent(slug)}/`)], { products: shop(`linen,${name},active,L\n`) })).map((x) => x[1]), ['/products/linen']);
+});
+
+test('tag filter paths go to review; shared permalink bases are noticed', () => {
+  const r = plan([at('/collections/snow/park/')], { products: [], collections: ['park'], bases: { category: 'collections' } });
+  assert.deepEqual(pairs(r), []);
+  assert.match(reasonOf(r, '/collections/snow/park'), /tag filter/);
+  assert.equal(basesOverlap({ product: 'shop/%product_cat%', category: 'shop' }), true);
+  assert.equal(basesOverlap({ product: 'shop/%product_cat%', category: 'shop/category' }), false);
+  assert.equal(basesOverlap({}), false);
+});
+
 // --- The command line, against a local server (never a real store) ---
 
 test('CLI: gzip sitemaps, a dead child sitemap, error messages, mixed sites', async () => {
@@ -397,6 +551,7 @@ test('CLI: gzip sitemaps, a dead child sitemap, error messages, mixed sites', as
     execFile(process.execPath, [new URL('../redirects.mjs', import.meta.url).pathname, ...args], (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr }));
   });
   const products = fixture('woo-sitemap-products.xml');
+  let secretAsked = false;
   const server = createServer((req, res) => {
     const base = `http://127.0.0.1:${server.address().port}`;
     const sitemap = (urls) => `<urlset>${urls.map((u) => `<url><loc>${u}</loc></url>`).join('')}</urlset>`;
@@ -408,6 +563,15 @@ test('CLI: gzip sitemaps, a dead child sitemap, error messages, mixed sites', as
       res.writeHead(200, { 'Content-Type': 'application/x-gzip' }); res.end(gzipSync(sitemap(['https://www.old-store.example/about-us/'])));
     } else if (req.url === '/reset.xml') {
       req.socket.destroy();
+    } else if (req.url === '/away-index.xml') {
+      res.end(`<sitemapindex><sitemap><loc>${base}/away.xml</loc></sitemap><sitemap><loc>${base}/hop.xml</loc></sitemap></sitemapindex>`);
+    } else if (req.url === '/away.xml') {
+      // A child sitemap on the same site that redirects to another one: never requested there.
+      res.writeHead(302, { Location: `http://localhost:${server.address().port}/secret.xml` }); res.end();
+    } else if (req.url === '/hop.xml') {
+      res.writeHead(301, { Location: '/ok.xml' }); res.end();
+    } else if (req.url === '/secret.xml') {
+      secretAsked = true; res.end(sitemap(['https://internal.example/product/secret/']));
     } else if (req.url === '/other.xml') {
       res.end(sitemap(['https://other.example/product/x/']));
     } else if (req.url === '/page.html' || req.url === '/html-index.xml') {
@@ -449,6 +613,16 @@ test('CLI: gzip sitemaps, a dead child sitemap, error messages, mixed sites', as
     assert.match(moved.stdout, /^1 old URL,/, 'children on the host the index redirected to are read');
     assert.doesNotMatch(moved.stderr, /not on the same site/);
 
+    const away = await run('--old', `http://127.0.0.1:${port}/away-index.xml`, '--products', shopify, '--out', join(dir, 'out'));
+    assert.match(away.stderr, /skipped a sitemap: .*away\.xml: it redirects to another site/);
+    assert.match(away.stdout, /^1 old URL,/, 'a redirect on the same site is followed');
+    assert.equal(secretAsked, false);
+
+    // Excel's plain "CSV" is not UTF-8.
+    const cp1250 = join(dir, 'cp1250.csv');
+    writeFileSync(cp1250, Buffer.concat([Buffer.from('Title,URL handle\n'), Buffer.from([0x8a]), Buffer.from('kafer wax,wax\n')]));
+    assert.match((await run('--old', new URL('fixtures/woo-sitemap-products.xml', import.meta.url).pathname, '--products', cp1250, '--out', join(dir, 'x'))).stderr, /cp1250\.csv is not UTF-8/);
+
     // Bare paths next to full URLs of one store: no multi-site warning, and review.csv shows the path as given.
     const list = join(dir, 'list.txt');
     writeFileSync(list, '/product/nope/\nhttps://old-store.example/product/summit-freeride/\n');
@@ -460,7 +634,8 @@ test('CLI: gzip sitemaps, a dead child sitemap, error messages, mixed sites', as
     assert.match(bare.stderr, /Warning: --collections: ignored 1 line: not a collection handle or a \/collections\/… URL/);
     assert.match(readFileSync(join(dir, 'bare', 'review.csv'), 'utf8'), /^\/product\/nope\/,\/product\/nope,No matching Shopify product,/m);
 
-    assert.match((await run('--old', list, '--products', shopify, '--wp-locale', 'fr')).stderr, /--wp-locale must be one of: de, da, sr, bs/);
+    assert.match((await run('--old', list, '--products', shopify, '--wp-locale', 'constructor')).stderr, /--wp-locale must be/);
+    assert.match((await run('--old', list, '--products', shopify, '--wp-locale', 'fr')).stderr, /--wp-locale must be one of: de, da, ca, sr, bs/);
     assert.match((await run('--old', list, '--products', shopify, '--product-base', '%product_cat%/item')).stderr, /%product_cat% must come last/);
 
     const local = join(dir, 'local.xml.txt');
