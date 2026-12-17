@@ -54,7 +54,7 @@ Before adding reviewed rows, copy redirects.csv to a new file: the next run over
 | `/product-category/…/{slug}/` | `/collections/{handle}` | a handle in `--collections` equals the last part of the path |
 | `/{slug}/` (one level, a WordPress page) | `/pages/{handle}` | a handle in `--pages` equals the slug |
 
-The WooCommerce export has no slug column, so the SKU match goes through the product name: WordPress makes the slug from the name when the product is first published, and so does this tool. A product renamed later keeps its old slug, so the name match is only a strong hint. It is sure when exactly one WooCommerce product has that name and its SKUs are on exactly one Shopify product. Variation rows in the export are not products of their own; their SKUs count as the parent's. Two products with the same name get the slugs `name` and `name-2` in WordPress, so a name shared by several products, a SKU on several Shopify products, or a title several Shopify products share goes to `review.csv`. So does a product that is a draft or pending in WooCommerce.
+The WooCommerce export has no slug column, so the SKU match goes through the product name: WordPress makes the slug from the name when the product is first published, and so does this tool. A product renamed later keeps its old slug, so the name match is only a strong hint. It is sure when exactly one WooCommerce product has that name and its SKUs are on exactly one Shopify product. Variation rows in the export are not products of their own; their SKUs count as the parent's. Two products with the same name get the slugs `name` and `name-2` in WordPress, so a name shared by several products goes to `review.csv`. So does a SKU on several Shopify products, a title several Shopify products share, and a product that is a draft or pending in WooCommerce.
 
 Matches that look sure but can point to the wrong product also go to `review.csv`:
 
@@ -62,7 +62,7 @@ Matches that look sure but can point to the wrong product also go to `review.csv
 - **A handle Shopify made from the title**: Shopify makes `a-b-board` from "A+B Board", WordPress `ab-board`. So an old `a-b-board` was another product.
 - **Numbered duplicates**: Shopify numbers duplicate handles `-1`, `-2`, WordPress numbers duplicate slugs `-2`, `-3`. An old `board-2` is not taken as the handle `board-2`, or as a product called "Board 2", when several products are called "Board" or Shopify numbered the handles itself. With `--woo-products`, the reason lists the products with that name and where their SKUs are now.
 - **Another old URL that differs only by a number** (`blue-mug` and `blue-mug-2`), when no product is called "Blue mug 2": the name may have moved to the newer product when the older one was renamed.
-- **An old SKU on another product**: with `--woo-products`, the same handle is not sure when the old product's SKU is on a different Shopify product. Nor is the same name when the Shopify product's SKU belongs to another WooCommerce product, or, in a store that kept its SKUs, to none.
+- **An old SKU on another product**: with `--woo-products`, the same handle is not sure when the old product's SKU is on a different Shopify product. A name match is not sure either when the Shopify product's SKU belongs to another WooCommerce product, or to none in a store that kept its SKUs.
 - **An old SKU missing on Shopify**: with `--woo-products`, a title match is not sure when none of the old product's SKUs is on any Shopify product.
 - **Several old URLs to one product**: a match by the product's own handle keeps its redirect; the other old URLs that reached the same product by name, SKU or title are listed for review.
 
@@ -70,7 +70,7 @@ A product that only shares most words with the old slug (for example `loop-park-
 
 ### Real slugs: the safest match
 
-Names can't show everything. If a product was renamed and a newer one took over its old name, the old URL can look like a sure match for the newer product. The real slugs settle that. WooCommerce's CSV export doesn't have them, but a list from [WP-CLI](https://developer.woocommerce.com/docs/wc-cli/cli-overview/) does. (The options below are from WooCommerce's source; this command was not tested.)
+Names are not enough when a product was renamed and a newer one took over its old name: the old URL can then look like a sure match for the newer product. The real slugs settle that. WooCommerce's CSV export doesn't have them, but a list from [WP-CLI](https://developer.woocommerce.com/docs/wc-cli/cli-overview/) does. (The options below are from WooCommerce's source; this command was not tested.)
 
 ```bash
 wp wc product list --user=1 --fields=id,name,slug,sku,type --format=csv --per_page=100 --page=1
